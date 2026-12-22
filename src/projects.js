@@ -1,5 +1,5 @@
 // Email designs shown in the carousel, in order.
-// `slug` matches the files in public/work/ (<slug>.webp and <slug>-tex.webp).
+// `slug` matches the files in public/work/ (<slug>.webp, <slug>-cover.webp and <slug>-tex.webp).
 // `description` is optional: write a line or two about the brief and results.
 export const projects = [
   { slug: 'the-ghost-proof-wallet', title: 'The Ghost-Proof Wallet', brand: 'Proof', type: 'Halloween campaign', description: '' },
