@@ -58,49 +58,81 @@ export class Carousel {
     this.bindInput();
   }
 
-  load() {
-    const base = import.meta.env.BASE_URL;
-    const manager = new THREE.LoadingManager();
-    const loader = new THREE.TextureLoader(manager);
-    const anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+  /** Cards on each side of the middle one that are needed for the intro. */
+  get reach() {
+    const visible = Math.ceil(window.innerWidth / 2 / this.pxPerSlot);
+    return Math.min(visible + 1, Math.floor(this.n / 2));
+  }
 
-    return new Promise((resolve, reject) => {
-      manager.onProgress = (_, loaded, total) => this.onProgress?.(loaded / total);
-      manager.onLoad = () => resolve();
-      manager.onError = (url) => reject(new Error(`Could not load ${url}`));
+  /**
+   * Resolves once the covers in view are ready, and keeps loading the others.
+   * A cover is the top of the email, exactly what a card shows at rest.
+   */
+  async load() {
+    const blank = new THREE.DataTexture(new Uint8Array([26, 26, 25, 255]), 1, 1);
+    blank.needsUpdate = true;
 
-      this.items.forEach((item, i) => {
-        loader.load(`${base}work/${item.slug}-tex.webp`, (tex) => {
-          tex.colorSpace = THREE.SRGBColorSpace;
-          tex.anisotropy = anisotropy;
-          const ratio = tex.image.height / tex.image.width;
-          const material = new THREE.ShaderMaterial({
-            vertexShader,
-            fragmentShader,
-            transparent: true,
-            depthWrite: false,
-            uniforms: {
-              uTex: { value: tex },
-              uVisible: { value: Math.min(1, this.cardH / this.cardW / ratio) },
-              uScroll: { value: 0 },
-              uFocus: { value: 0 },
-              uShade: { value: 1 },
-              uAlpha: { value: 0 },
-              uVelocity: { value: 0 },
-              uAngle: { value: 0 },
-              uRadius: { value: this.radius },
-              uLift: { value: 0 },
-              uScale: { value: 1 },
-              uSize: { value: new THREE.Vector2(this.cardW, this.cardH) },
-            },
-          });
-          const mesh = new THREE.Mesh(this.geometry, material);
-          mesh.frustumCulled = false; // vertices are placed in the shader
-          this.cards[i] = { mesh, u: material.uniforms, ratio, slot: 0, scroll: 0, intro: { lift: -7, alpha: 0 } };
-          this.scene.add(mesh);
-        });
+    this.items.forEach((item, i) => {
+      const material = new THREE.ShaderMaterial({
+        vertexShader,
+        fragmentShader,
+        transparent: true,
+        depthWrite: false,
+        uniforms: {
+          uTex: { value: blank },
+          uVisible: { value: 1 },
+          uScroll: { value: 0 },
+          uFocus: { value: 0 },
+          uShade: { value: 1 },
+          uAlpha: { value: 0 },
+          uVelocity: { value: 0 },
+          uAngle: { value: 0 },
+          uRadius: { value: this.radius },
+          uLift: { value: 0 },
+          uScale: { value: 1 },
+          uSize: { value: new THREE.Vector2(this.cardW, this.cardH) },
+        },
       });
+      const mesh = new THREE.Mesh(this.geometry, material);
+      mesh.frustumCulled = false; // vertices are placed in the shader
+      this.cards[i] = { mesh, u: material.uniforms, ratio: 1, slot: 0, scroll: 0, full: null, intro: { lift: -7, alpha: 0 } };
+      this.scene.add(mesh);
     });
+
+    const distance = (i) => Math.min(i, this.n - i);
+    const order = this.items.map((_, i) => i).sort((a, b) => distance(a) - distance(b));
+    const first = order.filter((i) => distance(i) <= this.reach);
+    const rest = order.filter((i) => distance(i) > this.reach);
+
+    let done = 0;
+    await Promise.all(
+      first.map(async (i) => {
+        await this.loadTexture(i, 'cover');
+        this.onProgress?.(++done / first.length);
+      }),
+    );
+    rest.forEach((i) => this.loadTexture(i, 'cover'));
+  }
+
+  /** Loads the cover or the whole email ("tex") into a card. */
+  async loadTexture(i, kind) {
+    const card = this.cards[i];
+    try {
+      const url = `${import.meta.env.BASE_URL}work/${this.items[i].slug}-${kind}.webp`;
+      const tex = await new THREE.TextureLoader().loadAsync(url);
+      if (kind === 'cover' && card.full === 'ready') return tex.dispose();
+      tex.colorSpace = THREE.SRGBColorSpace;
+      tex.anisotropy = this.renderer.capabilities.getMaxAnisotropy();
+      const old = card.u.uTex.value;
+      card.ratio = tex.image.height / tex.image.width;
+      card.u.uTex.value = tex;
+      card.u.uVisible.value = Math.min(1, this.cardH / this.cardW / card.ratio);
+      if (old.image.width > 1) old.dispose();
+      if (kind === 'tex') card.full = 'ready';
+    } catch {
+      // one missing image must not block the site: the card keeps what it had
+      console.warn(`Could not load the ${kind} of ${this.items[i].slug}`);
+    }
   }
 
   start() {
@@ -109,7 +141,7 @@ export class Carousel {
 
   /** Cards rise into place while the arc spins to the first design. */
   intro() {
-    this.current = this.prev = -2.6;
+    this.current = this.prev = -Math.min(2.6, this.reach - 1);
     this.target = 0;
     const tl = gsap.timeline({ onComplete: () => (this.enabled = true) });
     this.cards.forEach((card, i) => {
@@ -215,6 +247,12 @@ export class Carousel {
     this.lastInput = 0; // no snap delay needed
   }
 
+  /** Move without animation, for changes behind an overlay. */
+  jumpTo(index) {
+    this.goTo(index);
+    this.current = this.prev = this.target;
+  }
+
   /** Index of the card under a screen point, or -1. */
   pick(x, y) {
     if (!this.cards.length) return -1;
@@ -310,7 +348,11 @@ export class Carousel {
 
       // read the email: hovering the middle card scrolls through it
       const reading = i === active && hover === i && !moving;
-      if (reading) {
+      if (reading && !this.reduced && !card.full) {
+        card.full = 'loading';
+        this.loadTexture(i, 'tex');
+      }
+      if (reading && card.full === 'ready') {
         const seconds = (1 - u.uVisible.value) * card.ratio * 0.9;
         card.scroll = Math.min(1, card.scroll + dt / Math.max(seconds, 1));
       } else {

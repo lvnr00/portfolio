@@ -126,6 +126,50 @@ em {
   cursor: none;
 }
 
+/* the same place without WebGL: a flat strip with native scrolling */
+.flat {
+  --card-w: min(70vw, 60vh / 1.65);
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  gap: calc(var(--card-w) * 0.21);
+  padding-inline: calc(50% - var(--card-w) / 2);
+  overflow: auto hidden;
+  scroll-snap-type: x mandatory;
+  scrollbar-width: none;
+}
+.flat::-webkit-scrollbar {
+  display: none;
+}
+.flat__card {
+  flex: 0 0 var(--card-w);
+  scroll-snap-align: center;
+  aspect-ratio: 600 / 990;
+  border-radius: 10px;
+  overflow: hidden;
+  background: var(--surface);
+  opacity: 0.35;
+  filter: saturate(0.5);
+  transition: opacity 0.5s var(--ease), filter 0.5s;
+}
+.flat__card.is-active {
+  opacity: 1;
+  filter: none;
+}
+.flat__card img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.has-cursor .flat__card {
+  cursor: none;
+}
+.is-flat .hint-drag {
+  display: none;
+}
+
 .grain {
   position: fixed;
   inset: -50%;
@@ -498,11 +542,15 @@ em {
     grid-template-columns: 1fr;
     padding-top: calc(var(--pad) * 4);
   }
+  /* let the email sit between the project info and the Next button */
   .detail__info {
-    position: static;
+    display: contents;
   }
   .detail__email {
     grid-column: 1;
+  }
+  .detail__next {
+    order: 1;
   }
   .panel__cols {
     grid-template-columns: 1fr;

@@ -5,7 +5,6 @@ import './style.css';
 
 import gsap from 'gsap';
 import Lenis from 'lenis';
-import { Carousel } from './carousel.js';
 import { projects } from './projects.js';
 
 const $ = (s, el = document) => el.querySelector(s);
@@ -30,8 +29,8 @@ $('[data-work-list]').innerHTML = projects
 $$('[data-open-index]').forEach((b) =>
   b.addEventListener('click', () => {
     const i = +b.dataset.openIndex;
-    carousel.goTo(i);
-    carousel.current = carousel.target;
+    if (!carousel) return;
+    carousel.jumpTo(i);
     openDetail(i);
   }),
 );
@@ -93,14 +92,39 @@ function setCursor(kind) {
 
 // ------------------------------------------------------------ carousel
 
-const carousel = new Carousel({
-  canvas: $('[data-canvas]'),
-  items: projects,
-  onChange: setCurrent,
-  onOpen: (i) => openDetail(i),
-  onCursor: setCursor,
-  onProgress: (p) => (loader.target = p),
-});
+let carousel;
+
+const hasWebGL = () => {
+  try {
+    const gl = document.createElement('canvas').getContext('webgl2');
+    gl?.getExtension('WEBGL_lose_context')?.loseContext(); // free the test context
+    return !!gl;
+  } catch {
+    return false;
+  }
+};
+
+/** The 3D arc where the browser can draw it, a flat strip everywhere else. */
+async function createCarousel() {
+  const options = {
+    canvas: $('[data-canvas]'),
+    items: projects,
+    onChange: setCurrent,
+    onOpen: (i) => openDetail(i),
+    onCursor: setCursor,
+    onProgress: (p) => (loader.target = p),
+  };
+  if (hasWebGL()) {
+    try {
+      const { Carousel } = await import('./carousel.js');
+      return new Carousel(options);
+    } catch (err) {
+      console.warn('3D view not available, using the flat one', err);
+    }
+  }
+  const { FlatCarousel } = await import('./flat.js');
+  return new FlatCarousel(options);
+}
 
 // ------------------------------------------------------------ loader + intro
 
@@ -113,8 +137,11 @@ const loaderTween = gsap.ticker.add(() => {
 
 gsap.set('.hud', { autoAlpha: 0 });
 
-carousel
-  .load()
+createCarousel()
+  .then((c) => {
+    carousel = c;
+    return carousel.load();
+  })
   .then(() => {
     loader.target = 1;
     carousel.start();
@@ -221,8 +248,7 @@ $('[data-d-next]').addEventListener('click', () => {
     .to(items, { y: -30, autoAlpha: 0, duration: 0.4, stagger: 0.03, ease: 'power2.in' })
     .call(() => {
       state.detail = i;
-      carousel.goTo(i);
-      carousel.current = carousel.prev = carousel.target; // jump behind the overlay
+      carousel.jumpTo(i); // behind the overlay
       fillDetail(i);
       lenis.scrollTo(0, { immediate: true });
       history.replaceState(null, '', `#${projects[i].slug}`);
@@ -234,8 +260,7 @@ function openFromHash() {
   const slug = location.hash.slice(1);
   const i = projects.findIndex((p) => p.slug === slug);
   if (i < 0) return;
-  carousel.goTo(i);
-  carousel.current = carousel.prev = carousel.target;
+  carousel.jumpTo(i);
   openDetail(i);
 }
 

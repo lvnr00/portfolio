@@ -2,6 +2,7 @@
 
 Portfolio of Diego Echevarría, email designer. A 3D arc of email designs built
 with Three.js, GSAP and Lenis, bundled with Vite and published on GitHub Pages.
+Browsers without WebGL get a flat carousel instead (`src/flat.js`).
 
 ## Develop
 
@@ -14,7 +15,8 @@ npm run dev
 
 1. Put the exported designs (PNG or JPG, any height) in a folder and run
    `python3 scripts/prepare-images.py <folder>` (needs `pip install pillow`).
-   It writes `public/work/<slug>.webp` and `public/work/<slug>-tex.webp`.
+   It writes `<slug>.webp`, `<slug>-cover.webp` and `<slug>-tex.webp` to
+   `public/work/`.
 2. Add `{ slug, title, brand, type, description }` to `src/projects.js`.
    The order of that list is the order of the carousel.
 
